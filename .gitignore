@@ -1,0 +1,16 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+abi3t-compat/
+DLLs/
+Doc/
+include/
+Lib/
+libs/
+Scripts/
+tcl/
+python.exe
+pythonw.exe
+python*.dll
+vcruntime*.dll
