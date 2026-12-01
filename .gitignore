@@ -14,3 +14,16 @@ python.exe
 pythonw.exe
 python*.dll
 vcruntime*.dll
+
+# Configuración y datos locales de los bots
+config.json
+state.json
+persona.json
+.key
+*.log
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+debug/
+.venv/
