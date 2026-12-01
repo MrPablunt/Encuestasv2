@@ -64,7 +64,7 @@ LOCK_PATH = BASE / ".lock"
 LOG_DIR = BASE / "logs"
 DEBUG_DIR = BASE / "debug"
 
-VERSION = "5.0.1"
+VERSION = "5.0.2"
 SITEKEY = "6Ld48JYUAAAAAGBYDutKlRp2ggwiDzfl1iApfaxE"
 
 MAX_SURVEYS_STATE = 500

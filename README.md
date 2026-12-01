@@ -33,7 +33,17 @@ Las dependencias directas tienen versiones fijas. El programa no instala paquete
 | `python -m encuestasbot stats` | Muestra las estadísticas locales. |
 | `python -m encuestasbot panel` | Inicia el panel local. |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e22a1275273fed9a56ab4357df9f77f0895bbf4ace9dd432305bddbfbceb4af9 -->
+
+## Memoria de respuestas
+
+Cuando confirmas una respuesta en la consola, el bot la guarda en `~/.ysense_bot/memoria.json`. Puede reutilizarla al repetir la pregunta y reconoce algunas formas equivalentes de preguntar por el sector de tu empresa, tu nivel de responsabilidad y el número total de empleados. Para reutilizarla en otra redacción, deben coincidir tu perfil y una opción de la lista, sin respuestas confirmadas en conflicto. Las respuestas inferidas no cuentan como confirmaciones. Esto no entrena al modelo ni modifica tu perfil.
+
 ## Actualización y datos existentes
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Conserva `~/.ysense_bot`: ahí se guardan la configuración, las credenciales, el navegador, la memoria, el historial y los registros que usan el panel y la consola. Si ya configuraste `~/.encuestasbot_compartido/persona.json`, ambos lo siguen leyendo; puedes editarlo desde el asistente. Con una fecha de nacimiento válida se calcula la edad; una edad sin fecha se conserva tal como está.
 

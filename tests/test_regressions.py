@@ -941,6 +941,36 @@ class YSenseTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await reloaded._resolver("¿Compraste una bicicleta?", ["Sí", "No"]), ["No"])
             unused.assert_not_awaited()
 
+    async def test_confirmed_work_answer_survives_reload_and_equivalent_question(self):
+        cfg = copy.deepcopy(ysense.DEFAULT_CONFIG)
+        cfg["_runtime"] = {"confirmar_todas": True}
+        original = "¿Aproximádamente, cuántos trabajadores tiene su organización (todos los lugares)? *"
+        equivalent = "¿Cuántos empleados tiene su organización en total?"
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(ysense, "MEM_PATH", Path(directory) / "memoria.json"):
+            motor = ysense.Motor(cfg, ysense.Memoria(cfg))
+            with patch.object(ysense.sys.stdin, "isatty", return_value=True), \
+                 patch.object(ysense, "ask_user", new_callable=AsyncMock, return_value="2"), \
+                 patch.object(ysense, "consultar_chatgpt", new_callable=AsyncMock,
+                              return_value={"indices": [0], "confirmar": False}):
+                await motor._resolver(original, ["11-50", "2-10"])
+            memory = ysense.Memoria(cfg)
+            reloaded = ysense.Motor(cfg, memory)
+            with patch.object(ysense, "consultar_chatgpt", new_callable=AsyncMock) as ai:
+                self.assertEqual(await reloaded._resolver(equivalent, ["1", "2-10", "11-50"]), ["2-10"])
+            ai.assert_not_awaited()
+            record = next(iter(memory.data.values()))
+            profile_hash = record["perfil_hash"]
+            self.assertIsNone(reloaded._respuesta_aprendida(equivalent, ["1", "11-50"], profile_hash))
+            self.assertIsNone(reloaded._respuesta_aprendida(
+                "¿Cuántos empleados tiene su sucursal?", ["2-10"], profile_hash))
+            self.assertIsNone(reloaded._respuesta_aprendida(equivalent, ["2-10"], "otro perfil"))
+            memory.guardar("conflicto", equivalent, ["11-50"], confirmada=True)
+            self.assertIsNone(reloaded._respuesta_aprendida(equivalent, ["2-10", "11-50"], profile_hash))
+            memory.data.pop("conflicto")
+            cfg["memoria"]["reusar"] = False
+            self.assertIsNone(reloaded._respuesta_aprendida(equivalent, ["2-10"], profile_hash))
+
     async def test_confirm_all_without_console_does_not_use_guess(self):
         cfg = copy.deepcopy(ysense.DEFAULT_CONFIG)
         cfg["_runtime"] = {"confirmar_todas": True}

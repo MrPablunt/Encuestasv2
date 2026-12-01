@@ -11,6 +11,27 @@ import sys
 from encuestasbot import persona as perfil_compartido
 
 
+# Solo equivalencias explícitas. Una similitud de palabras no autoriza reutilizar un dato.
+_PREGUNTAS_LABORALES = {
+    "sector": {
+        "cual de las siguientes categorias describe mejor la actividad principal de su empresa",
+        "cual es la actividad principal de su empresa",
+        "en que sector trabaja su empresa",
+    },
+    "puesto": {
+        "cual es su puesto de trabajo nivel de responsabilidad",
+        "cual es su nivel de responsabilidad en su puesto de trabajo",
+        "cual es su nivel de responsabilidad laboral",
+    },
+    "personal": {
+        "aproximadamente cuantos trabajadores tiene su organizacion todos los lugares",
+        "aproximadamente cuantos trabajadores tiene su organizacion en todos sus centros",
+        "cuantos empleados tiene su organizacion en total",
+        "cuantas personas trabajan en su organizacion en total",
+    },
+}
+
+
 class MotorPrincipal:
     def __init__(self, cfg: dict, memoria):
         self.cfg = cfg
@@ -20,6 +41,32 @@ class MotorPrincipal:
 
     def _automatico(self):
         return bool(self.cfg.get("_runtime", {}).get("automatico"))
+
+    def _dato_laboral(self, pregunta):
+        texto = " ".join(self.entorno.norm(pregunta).split())
+        return next((clave for clave, variantes in _PREGUNTAS_LABORALES.items() if texto in variantes), None)
+
+    def _respuesta_aprendida(self, pregunta, opciones, perfil_hash):
+        clave = self._dato_laboral(pregunta)
+        if not clave or not self.cfg["memoria"]["activa"] or not self.cfg["memoria"]["reusar"]:
+            return None
+        def normalizar(valor):
+            return " ".join(valor.casefold().split())
+
+        aprendidas = set()
+        for registro in self.mem.data.values():
+            if (not isinstance(registro, dict) or registro.get("confirmada") is not True
+                    or registro.get("perfil_hash") != perfil_hash or not isinstance(registro.get("p"), str)
+                    or self._dato_laboral(registro["p"]) != clave):
+                continue
+            valores = registro.get("r")
+            if isinstance(valores, list) and len(valores) == 1 and isinstance(valores[0], str):
+                aprendidas.add(normalizar(valores[0]))
+        if len(aprendidas) == 1:
+            coincidencias = [o for o in opciones if normalizar(o) in aprendidas]
+            if len(coincidencias) == 1:
+                return coincidencias
+        return None
 
     def _historial_automatico(self, pregunta, perfil_hash):
         def terminos(valor):
@@ -154,7 +201,14 @@ class MotorPrincipal:
             valores = anterior.get("r")
             if isinstance(valores, list) and valores and all(isinstance(x, str) for x in valores):
                 if (opciones and all(x in opciones for x in valores) and (multi or len(valores) == 1)) or (not opciones and len(valores) == 1 and (not requisitos or self.entorno.texto_cumple(valores[0], requisitos))):
+                    self.entorno.log.info("    Usando una respuesta confirmada en la memoria.")
                     return valores
+
+        if opciones and not ignorar_memoria:
+            aprendida = self._respuesta_aprendida(pregunta, opciones, perfil_hash)
+            if aprendida:
+                self.entorno.log.info("    Usando una respuesta confirmada en la memoria.")
+                return aprendida
 
         if clave_perfil == "clase_socioeconomica":
             raise self.entorno.RespuestaPendiente("Falta una respuesta confirmada para la clase socioeconómica.")
