@@ -64,7 +64,7 @@ LOCK_PATH = BASE / ".lock"
 LOG_DIR = BASE / "logs"
 DEBUG_DIR = BASE / "debug"
 
-VERSION = "5.0.0"
+VERSION = "5.0.1"
 SITEKEY = "6Ld48JYUAAAAAGBYDutKlRp2ggwiDzfl1iApfaxE"
 
 MAX_SURVEYS_STATE = 500
@@ -1170,7 +1170,7 @@ def es_codigo_transitorio(pregunta: str) -> bool:
 
 
 def requisitos_texto(texto: str, datos: dict) -> dict:
-    """Extrae mínimos explícitos de palabras/caracteres y atributos del campo."""
+    """Extrae límites explícitos de redacción y atributos del campo."""
     texto_original = texto
     texto = " ".join(norm(texto).split())
     minima = {"palabras": 0, "caracteres": 0}
@@ -1198,6 +1198,17 @@ def requisitos_texto(texto: str, datos: dict) -> dict:
             minima[clave] = max(minima[clave], int(n))
     for n in re.findall(r"\b(\d+)\s*\+\s*(?:palabras?|words?)\b", texto_original, re.I):
         minima["palabras"] = max(minima["palabras"], int(n))
+    frases = r"(?:frases?|oracion(?:es)?|sentences?)"
+    cantidad_frases = re.search(
+        r"\b(?:escrib[ea]|redact[ea]|write|provide|respond (?:with|in)|responde? con)"
+        r"\s+(?:(al menos|por lo menos|at least|exactamente|exactly)\s+)?"
+        + cantidad + r"\s+" + frases + r"\b", texto)
+    if cantidad_frases:
+        modo, n = cantidad_frases.groups()
+        cantidad_detectada = int(n) if n.isdigit() else numeros[n]
+        if cantidad_detectada > 0:
+            minima["frases"] = cantidad_detectada
+            minima["frases_exactas"] = modo not in {"al menos", "por lo menos", "at least"}
     if type(datos.get("palabras")) is int and datos["palabras"] > 0:
         minima["palabras"] = max(minima["palabras"], datos["palabras"])
     minimo = datos.get("minimo")
@@ -1209,10 +1220,24 @@ def requisitos_texto(texto: str, datos: dict) -> dict:
 
 
 def texto_cumple(texto: str, requisitos: dict) -> bool:
+    return error_texto(texto, requisitos) is None
+
+
+def error_texto(texto: str, requisitos: dict) -> str | None:
     palabras = len(re.findall(r"[^\W_]+(?:['’\-][^\W_]+)*", texto, re.UNICODE))
     caracteres = len(texto.encode("utf-16-le")) // 2
-    return (palabras >= requisitos["palabras"] and caracteres >= requisitos["caracteres"] and
-            (requisitos["maximo"] is None or caracteres <= requisitos["maximo"]))
+    if (palabras < requisitos["palabras"] or caracteres < requisitos["caracteres"] or
+            (requisitos["maximo"] is not None and caracteres > requisitos["maximo"])):
+        return "La respuesta no cumple la longitud solicitada."
+    if objetivo := requisitos.get("frases"):
+        sin_decimales = re.sub(r"(?<=\d)\.(?=\d)", "", texto)
+        partes = re.split(r"""[.!?…]+["'»”’)]*(?=\s|$)""", sin_decimales.strip())
+        cantidad = sum(bool(re.search(r"[^\W\d_]", frase)) for frase in partes[:-1])
+        exactas = requisitos["frases_exactas"]
+        if partes[-1].strip() or cantidad < objetivo or (exactas and cantidad != objetivo):
+            modo = "exactamente" if exactas else "al menos"
+            return f"Escribe {modo} {objetivo} {'frase' if objetivo == 1 else 'frases'} y cierra cada una con un punto, signo de interrogación o exclamación."
+    return None
 
 
 def nums(s: str) -> list:

@@ -194,6 +194,44 @@ class YSenseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ysense.requisitos_texto("más de cinco palabras", {})["palabras"], 6)
         self.assertEqual(ysense.requisitos_texto("more than 10 characters", {})["caracteres"], 11)
 
+    def test_sentence_requirements_count_complete_sentences(self):
+        exact = ysense.requisitos_texto("Por favor, escribe dos frases sobre la persona que más admiras.", {})
+        self.assertTrue(ysense.texto_cumple("Admiro su trabajo. ¡Me inspira mucho!", exact))
+        self.assertFalse(ysense.texto_cumple("Admiro su trabajo por muchas razones.", exact))
+        self.assertFalse(ysense.texto_cumple("Admiro su trabajo. Me inspira", exact))
+        self.assertFalse(ysense.texto_cumple("Admiro su trabajo. Me inspira. La respeto.", exact))
+        minimum = ysense.requisitos_texto("Please write at least two sentences.", {})
+        self.assertTrue(ysense.texto_cumple("One has 2.5 points. Another helps. Both matter.", minimum))
+        self.assertNotIn("frases", ysense.requisitos_texto("¿Con cuáles dos frases estás de acuerdo?", {}))
+
+    async def test_text_confirmation_retries_incomplete_drafts_and_edits(self):
+        cfg = copy.deepcopy(ysense.DEFAULT_CONFIG)
+        cfg["_runtime"] = {"confirmar_todas": True}
+        question = "Por favor, escribe dos frases sobre la persona que más admiras."
+        proposal = "Admiro su trabajo. Me inspira su dedicación."
+        answer = "Admiro a mi hermana. Me enseña a ser paciente."
+        field = MagicMock(evaluate=AsyncMock(return_value={}), fill=AsyncMock(),
+                          input_value=AsyncMock(return_value=answer),
+                          is_visible=AsyncMock(return_value=True), is_enabled=AsyncMock(return_value=True))
+        frame = MagicMock(query_selector=AsyncMock(return_value=None),
+                          query_selector_all=AsyncMock(side_effect=lambda s: [field] if s == "textarea" else []))
+        ai = AsyncMock(side_effect=[{"texto": "Admiro su trabajo.", "confirmar": False},
+                                    {"texto": proposal, "confirmar": False}])
+        ask = AsyncMock(side_effect=["Admiro a mi her", answer])
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(ysense, "MEM_PATH", Path(directory) / "memoria.json"), \
+             patch.object(ysense.sys.stdin, "isatty", return_value=True), \
+             patch.object(ysense, "ask_user", ask), \
+             patch.object(ysense, "consultar_chatgpt", ai), patch("builtins.print") as output:
+            memory = ysense.Memoria(cfg)
+            self.assertEqual(await ysense.Motor(cfg, memory)._texto(None, frame, question), "ok")
+            self.assertEqual([v["r"] for v in memory.data.values()], [[answer]])
+        self.assertEqual(ai.await_count, 2)
+        self.assertIn("exactamente 2 frases", ai.await_args.args[1])
+        self.assertTrue(any("Escribe exactamente 2 frases" in call.args[0] for call in output.call_args_list))
+        self.assertEqual(ask.await_count, 2)
+        field.fill.assert_awaited_once_with(answer)
+
     async def test_automatic_text_retries_short_answer_and_saves_only_valid(self):
         cfg = copy.deepcopy(ysense.DEFAULT_CONFIG)
         cfg["_runtime"] = {"automatico": True}

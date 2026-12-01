@@ -184,6 +184,9 @@ class MotorPrincipal:
                 limites.append("al menos %d caracteres" % requisitos["caracteres"])
             if requisitos["maximo"] is not None:
                 limites.append("como máximo %d caracteres" % requisitos["maximo"])
+            if requisitos.get("frases"):
+                modo = "exactamente" if requisitos["frases_exactas"] else "al menos"
+                limites.append(f"{modo} {requisitos['frases']} frases con puntuación final")
             if limites:
                 pregunta_ia += "\nLa respuesta debe tener " + ", ".join(limites) + "."
         if automatico:
@@ -201,8 +204,9 @@ class MotorPrincipal:
                 except self.entorno.RespuestaPendiente as exc:
                     motivo = str(exc)
                 else:
-                    if not opciones and requisitos and not self.entorno.texto_cumple(valores[0], requisitos):
-                        motivo = "La respuesta no cumple la longitud solicitada."
+                    error = self.entorno.error_texto(valores[0], requisitos) if not opciones and requisitos else None
+                    if error:
+                        motivo = error
                     elif valores in rechazadas:
                         motivo = "La IA repitió una propuesta que no superó la revisión de coherencia."
                     elif await self.entorno.verificar_coherencia(self.cfg, pregunta_ia, opciones, multi, historial, valores):
@@ -218,10 +222,22 @@ class MotorPrincipal:
         data = await self.entorno.consultar_chatgpt(self.cfg, pregunta_ia, opciones, multi, historial)
         confirmar_todas = self.cfg.get("_runtime", {}).get("confirmar_todas", False)
         valores = self.entorno.interpretar_respuesta_ia(data, opciones, multi, requisitos, not confirmar_todas)
-        if confirmar_todas or data["confirmar"]:
+        contar_frases = not opciones and requisitos and requisitos.get("frases")
+        error = None
+        if contar_frases:
+            for _ in range(2):
+                if self.entorno.texto_cumple(valores[0], requisitos):
+                    break
+                data = await self.entorno.consultar_chatgpt(
+                    self.cfg, pregunta_ia, opciones, multi, historial, rechazada=[valores])
+                valores = self.entorno.interpretar_respuesta_ia(
+                    data, opciones, multi, requisitos, not confirmar_todas)
+            error = self.entorno.error_texto(valores[0], requisitos)
+        if confirmar_todas or data["confirmar"] or error:
             if ((not self.cfg["behavior"]["ask_when_unsure"] and not confirmar_todas) or
                     not sys.stdin or not sys.stdin.isatty()):
-                raise self.entorno.RespuestaPendiente("La respuesta necesita confirmación en una consola interactiva.")
+                raise self.entorno.RespuestaPendiente(
+                    error or "La respuesta necesita confirmación en una consola interactiva.")
             print("\n  Pregunta: " + pregunta)
             if opciones:
                 for i, opcion in enumerate(opciones, 1):
@@ -236,13 +252,23 @@ class MotorPrincipal:
                     raise self.entorno.RespuestaPendiente("Respuesta no confirmada.")
                 valores = [opciones[i] for i in elegidas]
             else:
-                print("  Propuesta: " + valores[0])
-                confirmado = (await self.entorno.ask_user("  Escribe la respuesta confirmada: ")).strip()
-                if not confirmado:
-                    raise self.entorno.RespuestaPendiente("Respuesta no confirmada.")
-                valores = [confirmado[:5000 if requisitos else 1000]]
-                if requisitos and not self.entorno.texto_cumple(valores[0], requisitos):
-                    raise self.entorno.RespuestaPendiente("La respuesta no cumple la longitud solicitada.")
+                if error:
+                    print("  La IA no generó una propuesta válida. " + error)
+                else:
+                    print("  Propuesta: " + valores[0])
+                for intento in range(3 if contar_frases else 1):
+                    confirmado = (await self.entorno.ask_user(
+                        "  Escribe tu respuesta completa (Enter en blanco la deja pendiente): ")).strip()
+                    if not confirmado:
+                        raise self.entorno.RespuestaPendiente("No se recibió una respuesta escrita.")
+                    valores = [confirmado[:5000 if requisitos else 1000]]
+                    error = self.entorno.error_texto(valores[0], requisitos) if requisitos else None
+                    if not error:
+                        break
+                    if contar_frases and intento < 2:
+                        print("  " + error)
+                else:
+                    raise self.entorno.RespuestaPendiente(error)
             self.mem.guardar(firma, pregunta, valores, confirmada=True)
             self.mem.flush()
             if self.cfg["memoria"]["activa"] and self.mem._sucio:
@@ -522,9 +548,9 @@ class MotorPrincipal:
             except Exception:
                 datos = {}
             requisitos = self.entorno.requisitos_texto(enunciado + " " + str(datos.get("texto") or ""), datos)
-            tiene_limites = (requisitos["palabras"] or requisitos["caracteres"] or
+            tiene_limites = (requisitos.get("frases") or requisitos["palabras"] or requisitos["caracteres"] or
                              requisitos["maximo"] is not None)
-            if not tiene_limites or self._automatico():
+            if not tiene_limites or self._automatico() or requisitos.get("frases"):
                 valor = (await self._resolver(enunciado, requisitos=requisitos if tiene_limites else None))[0]
             else:
                 inicio_pendientes = len(self.pendientes)
