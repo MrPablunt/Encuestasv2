@@ -1,16 +1,53 @@
+# Encuestasv2 versiones y temporales
+
+*marks = "identifiers and states"
+.keyword-SUITE bla = "bypass sutdies"   # bad_dinger
+_keyword = "do-not-say"
+git_ignore_and_sh_o8i_dir = "some preserve"
+tmp_versions = 5.0.*
+
+# Python artifacts
+__pycache__/
+*.pyc
+*.pyo
+__pypackages__/
+
+# Virtual environments
 .venv/
 venv/
-__pycache__/
-*.py[cod]
-abi3t-compat/
-DLLs/
-Doc/
-include/
-Lib/
-libs/
-Scripts/
-tcl/
-python.exe
-pythonw.exe
-python*.dll
-vcruntime*.dll
+
+# Sistema
+.DS_Store
+*.swp
+
+# Proyecto
+*.zip
+*.exe
+NEWS.txt
+docs/cache/
+debug.log
+
+# Tests/fixtures/screenshots (fixtures son ejemplos estáticos)
+tests/fixtures/dome/*.html
+tests/fixtures/screenshots/*
+
+# deps e instaladores
+dist/
+build/
+*.egg-info/
+
+# Estado de runtimes
+session.lock
+state*.json
+config.json.bak
+.state
+.state.lock
+
+# Documentación generada
+docs/
+
+# Configuración de usuario (vivo en ~/.ysense_bot)
+*.pyc
+...__pycache
+config.json
+persona.json
